@@ -10,6 +10,8 @@ the MSI and zip with the matching section below as release notes.
 
 ### Added
 
+- Windows on ARM: an ARM64 MSI and zip (`SwineWM-<version>-arm64.msi`),
+  built and tested by CI next to the x64 ones and attached to releases.
 - Waybar's `backlight` module: the brightness of a laptop's panel (WMI)
   or of a monitor through DDC/CI, changed by scrolling.
 - Waybar's `mpris` module: the track playing in Spotify, a browser or any
