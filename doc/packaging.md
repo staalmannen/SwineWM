@@ -70,8 +70,9 @@ installed files are missing) are generated from the same files in
 ### Automatically, on GitHub
 
 The [`build` workflow](../.github/workflows/build.yml) runs on every push:
-it builds with MSVC, runs the unit tests and creates the MSI and a portable
-zip. Download them from the workflow run's **Artifacts** section on the
+it builds with MSVC for x64 and for ARM64 (each on a runner of that
+processor), runs the unit tests and creates an MSI and a portable zip for
+each. Download them from the workflow run's **Artifacts** section on the
 repository's Actions tab. This is the easiest way to get an installer.
 
 ### On your own Windows machine
@@ -90,15 +91,23 @@ repository's Actions tab. This is the easiest way to get an installer.
 3. Build and package, from the repository root:
 
    ```powershell
-   cmake -S swinewm -B build -A x64
+   cmake -S swinewm -B build -A x64      # or -A ARM64
    cmake --build build --config Release
    cd build
    cpack -C Release            # MSI and zip
    cpack -C Release -G WIX     # only the MSI
    ```
 
-The result is `build\SwineWM-<version>-win64.msi`. Double-click to install,
-or `msiexec /i SwineWM-0.0.1-win64.msi` (add `/qn` for a silent install).
+The result is `build\SwineWM-<version>-win64.msi` (`-arm64.msi` for an
+ARM64 build). Double-click to install, or
+`msiexec /i SwineWM-0.0.1-win64.msi` (add `/qn` for a silent install).
+
+ARM64 needs the "MSVC ARM64 build tools" component in the Visual Studio
+Installer; on an ARM64 PC they are the native compiler, and the unit tests
+run there too. On an x64 PC the build cross-compiles, and `ctest` cannot
+run the ARM64 tests. The x64 and ARM64 MSIs share the upgrade code, so
+installing one replaces the other. The x64 build also runs on ARM64
+Windows under emulation; the ARM64 build runs natively.
 
 The packaging settings are in
 [`swinewm/cmake/packaging.cmake`](../swinewm/cmake/packaging.cmake), and the
@@ -270,7 +279,8 @@ should be the same.
    attaches the files to it.
 
 CI builds the tag, and the `release` job publishes a GitHub Release named
-"SwineWM 0.1.0" with `SwineWM-0.1.0-win64.msi`, the zip, `SHA256SUMS`, and
+"SwineWM 0.1.0" with `SwineWM-0.1.0-win64.msi`, `SwineWM-0.1.0-arm64.msi`,
+the two zips, `SHA256SUMS`, and
 that changelog section with the checksums as the notes (see
 [Verifying a download](#verifying-a-download)).
 

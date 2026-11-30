@@ -1,7 +1,8 @@
-# Builds and tests SwineWM, and on Windows produces the MSI installer and a
-# portable zip as downloadable artifacts (see doc/packaging.md). Pushing a
-# version tag ("0.1.0") also publishes them as a GitHub Release, with the
-# matching CHANGELOG.md section as release notes and SHA-256 checksums.
+# Builds and tests SwineWM, and on Windows (x64 and ARM64) produces the MSI
+# installer and a portable zip as downloadable artifacts (see
+# doc/packaging.md). Pushing a version tag ("0.1.0") also publishes them
+# as a GitHub Release, with the matching CHANGELOG.md section as release
+# notes and SHA-256 checksums.
 #
 # The Linux runners are pinned to an Ubuntu release, so that a new
 # "ubuntu-latest" (a new compiler) does not change the build unannounced;
@@ -30,15 +31,25 @@ jobs:
       - name: Test
         run: ./build/swinewm_tests
 
+  # x64 and ARM64, each built and tested on its own processor
+  # (windows-11-arm is GitHub's ARM64 runner for public repositories).
   windows:
-    name: Windows (MSVC, tests, MSI)
-    runs-on: windows-latest
+    name: Windows ${{ matrix.arch }} (MSVC, tests, MSI)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: ARM64
+            runner: windows-11-arm
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # tags, for the version (git describe)
       - name: Configure
-        run: cmake -S swinewm -B build -A x64
+        run: cmake -S swinewm -B build -A ${{ matrix.arch }}
       - name: Build
         run: cmake --build build --config Release
       - name: Test
@@ -54,7 +65,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
-          name: SwineWM-windows
+          name: SwineWM-windows-${{ matrix.arch }}
           path: |
             build/*.msi
             build/*.zip
@@ -71,7 +82,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: SwineWM-windows
+          pattern: SwineWM-windows-*
+          merge-multiple: true
           path: dist
       - name: Release notes from CHANGELOG.md
         run: |
