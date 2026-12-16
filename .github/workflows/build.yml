@@ -3,6 +3,12 @@
 # version tag ("0.1.0") also publishes them as a GitHub Release, with the
 # matching CHANGELOG.md section as release notes and SHA-256 checksums.
 #
+# Optional (after SignPath Foundation approval + secrets are set):
+#   - Authenticode-sign the MSI and the executables inside the zip
+# Optional (after first winget / Chocolatey packages exist + secrets):
+#   - Open a PR to microsoft/winget-pkgs
+#   - Push a .nupkg to the Chocolatey community repository
+#
 # The Linux runners are pinned to an Ubuntu release, so that a new
 # "ubuntu-latest" (a new compiler) does not change the build unannounced;
 # move them on by hand.
@@ -12,6 +18,20 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+
+# Repository variables (Settings → Secrets and variables → Actions → Variables):
+#   SIGNPATH_ENABLED          "true" after SignPath Foundation accepts the project
+#   SIGNPATH_ORGANIZATION_ID  from the SignPath org page
+#   SIGNPATH_PROJECT_SLUG     e.g. "swinewm"
+#   SIGNPATH_SIGNING_POLICY_SLUG   e.g. "release-signing" or "test-signing"
+#   SIGNPATH_ARTIFACT_CONFIGURATION_SLUG  e.g. "msi-and-zip" (optional; default config ok)
+#   WINGET_PACKAGE_ID         e.g. "Staalmannen.SwineWM" (after first package is in winget-pkgs)
+#   CHOCOLATEY_PACKAGE_ID     e.g. "swinewm" (after first package is moderated)
+#
+# Repository secrets:
+#   SIGNPATH_API_TOKEN        SignPath API token (submitter role)
+#   WINGET_TOKEN              classic PAT with public_repo (+ workflow if syncing)
+#   CHOCOLATEY_API_KEY        from https://community.chocolatey.org/account
 
 jobs:
   linux:
@@ -52,18 +72,89 @@ jobs:
         working-directory: build
         run: cpack -C Release
       - name: Upload installer
+        id: upload-unsigned
         uses: actions/upload-artifact@v7
         with:
-          name: SwineWM-windows
+          name: SwineWM-windows-unsigned
           path: |
             build/*.msi
             build/*.zip
           if-no-files-found: error
 
+  # SignPath Foundation: free Authenticode for approved OSS projects.
+  # Disabled until SIGNPATH_ENABLED=true (and SIGNPATH_API_TOKEN secret is set).
+  # See packaging/signpath/README.md and doc/packaging-signing-addendum.md.
+  # Note: do not test secrets.* in job-level if: — use a variable gate only.
+  sign:
+    name: Code sign (SignPath)
+    if: startsWith(github.ref, 'refs/tags/') && vars.SIGNPATH_ENABLED == 'true'
+    needs: [windows]
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download unsigned artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: SwineWM-windows-unsigned
+          path: unsigned
+      - name: Upload unsigned to SignPath connector
+        id: upload-for-sign
+        uses: actions/upload-artifact@v7
+        with:
+          name: SwineWM-for-signpath
+          path: unsigned/*
+          if-no-files-found: error
+      - name: Submit signing request
+        id: sign
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'default' }}
+          github-artifact-id: ${{ steps.upload-for-sign.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ github.workspace }}/signed
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: SwineWM-windows
+          path: |
+            signed/*.msi
+            signed/*.zip
+          if-no-files-found: error
+
+  # When signing is off, re-export the unsigned build under the release name
+  # so the release job always downloads "SwineWM-windows".
+  pass-through:
+    name: Use unsigned build
+    if: startsWith(github.ref, 'refs/tags/') && vars.SIGNPATH_ENABLED != 'true'
+    needs: [windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: SwineWM-windows-unsigned
+          path: dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SwineWM-windows
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, windows]
+    # Run when this is a tag build and either the sign job or the pass-through
+    # job produced the SwineWM-windows artifact (the other is skipped).
+    if: >
+      always() &&
+      startsWith(github.ref, 'refs/tags/') &&
+      needs.linux.result == 'success' &&
+      (needs.sign.result == 'success' || needs.pass-through.result == 'success')
+    needs: [linux, sign, pass-through]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -125,3 +216,75 @@ jobs:
               --title "SwineWM $GITHUB_REF_NAME" --notes-file notes.md \
               --verify-tag
           fi
+
+  winget:
+    name: Publish to WinGet
+    # Gate on package id only; missing WINGET_TOKEN will fail the step (expected until configured).
+    if: startsWith(github.ref, 'refs/tags/') && vars.WINGET_PACKAGE_ID != ''
+    needs: [release]
+    runs-on: windows-latest
+    steps:
+      - name: Submit to microsoft/winget-pkgs
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: ${{ vars.WINGET_PACKAGE_ID }}
+          installers-regex: '\.msi$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  chocolatey:
+    name: Publish to Chocolatey
+    if: startsWith(github.ref, 'refs/tags/') && vars.CHOCOLATEY_PACKAGE_ID != ''
+    needs: [release]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path choco-out | Out-Null
+          gh release download "${{ github.ref_name }}" -D choco-out -p "*.msi" -p "SHA256SUMS"
+          Get-ChildItem choco-out
+      - name: Build and push nupkg
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrEmpty($env:CHOCOLATEY_API_KEY)) {
+            throw "CHOCOLATEY_API_KEY secret is not set"
+          }
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          if ($version -match '^\d+\.\d+$') { $version = "$version.0" }
+          $pkgId = "${{ vars.CHOCOLATEY_PACKAGE_ID }}"
+          $msi = Get-ChildItem choco-out -Filter "*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "No MSI in release assets" }
+          $hashLine = Get-Content choco-out/SHA256SUMS | Where-Object { $_ -match [regex]::Escape($msi.Name) } | Select-Object -First 1
+          if (-not $hashLine) { throw "No SHA256SUMS line for $($msi.Name)" }
+          $sha256 = ($hashLine -split '\s+')[0].ToUpperInvariant()
+          $url = "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/$($msi.Name)"
+
+          $nuspecDir = "packaging/chocolatey/$pkgId"
+          if (-not (Test-Path $nuspecDir)) { throw "Missing $nuspecDir — see packaging/chocolatey/README.md" }
+
+          $work = Join-Path $env:RUNNER_TEMP "choco-pack"
+          New-Item -ItemType Directory -Force -Path (Join-Path $work "tools") | Out-Null
+
+          $nuspec = (Get-Content "$nuspecDir/$pkgId.nuspec" -Raw) -replace '\{\{VERSION\}\}', $version
+          Set-Content -Path (Join-Path $work "$pkgId.nuspec") -Value $nuspec -NoNewline
+
+          $ps1 = (Get-Content "$nuspecDir/tools/chocolateyinstall.ps1" -Raw) `
+            -replace '\{\{URL\}\}', $url `
+            -replace '\{\{CHECKSUM\}\}', $sha256
+          Set-Content -Path (Join-Path $work "tools/chocolateyinstall.ps1") -Value $ps1 -NoNewline
+          if (Test-Path "$nuspecDir/tools/chocolateyuninstall.ps1") {
+            Copy-Item "$nuspecDir/tools/chocolateyuninstall.ps1" (Join-Path $work "tools")
+          }
+
+          Push-Location $work
+          choco pack "$pkgId.nuspec" --output-directory $work
+          $nupkg = Get-ChildItem -Filter "$pkgId.*.nupkg" | Select-Object -First 1
+          if (-not $nupkg) { throw "choco pack produced no nupkg" }
+          choco push $nupkg.FullName --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+          Pop-Location
