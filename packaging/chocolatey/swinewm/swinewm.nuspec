@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tokens {{VERSION}} are replaced by the chocolatey job in CI. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>swinewm</id>
+    <version>{{VERSION}}</version>
+    <title>SwineWM</title>
+    <authors>Jens Staal</authors>
+    <owners>staalmannen</owners>
+    <licenseUrl>https://github.com/staalmannen/SwineWM/blob/main/LICENSE</licenseUrl>
+    <projectUrl>https://github.com/staalmannen/SwineWM</projectUrl>
+    <projectSourceUrl>https://github.com/staalmannen/SwineWM</projectSourceUrl>
+    <docsUrl>https://github.com/staalmannen/SwineWM/blob/main/README.md</docsUrl>
+    <bugTrackerUrl>https://github.com/staalmannen/SwineWM/issues</bugTrackerUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <summary>Sway-compatible tiling window manager and alternative shell for Windows</summary>
+    <description>
+SwineWM is a from-scratch, Windows-native clone of a Sway desktop: keyboard-driven tiling window management, a Waybar-style status bar, and Mako-style notifications. It manages ordinary Win32 windows through documented APIs and leaves compositing to DWM.
+
+Config files are compatible with Sway, Waybar, and Mako. Installs swinewm.exe, swinemsg, swinemenu, notify-send, and makoctl under Program Files and adds them to PATH.
+
+**Note:** Replacing Explorer as the shell (`swinewm --set-shell`) is optional and user-initiated; the package only installs the programs.
+    </description>
+    <releaseNotes>https://github.com/staalmannen/SwineWM/blob/main/CHANGELOG.md</releaseNotes>
+    <tags>sway tiling window-manager wayland-alternative shell waybar mako admin</tags>
+    <packageSourceUrl>https://github.com/staalmannen/SwineWM</packageSourceUrl>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
