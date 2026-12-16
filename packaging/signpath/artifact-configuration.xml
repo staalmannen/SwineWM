@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Example Artifact Configuration for SignPath.
+  Create a matching configuration in the SignPath project UI (slug e.g. msi-and-zip)
+  and adjust paths if CPack output names change.
+
+  CI uploads a zip that contains:
+    SwineWM-<version>-win64.msi
+    SwineWM-<version>-win64.zip   (portable; contains the .exe files)
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <!-- Outer archive uploaded by actions/upload-artifact -->
+    <pe-file-set>
+      <include path="**/*.msi" />
+    </pe-file-set>
+    <zip-file-set>
+      <include path="**/*-win64.zip" max-matches="unbounded" />
+      <pe-file-set>
+        <include path="**/*.exe" />
+      </pe-file-set>
+    </zip-file-set>
+  </zip-file>
+</artifact-configuration>
